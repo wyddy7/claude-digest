@@ -51,7 +51,7 @@ These are fixed — do not introduce alternatives without an explicit reason:
 Run **before** every push to `master`:
 
 ```bash
-uv run pytest -q                         # offline, ~1 sec, 193 tests, must be green
+uv run pytest -q                         # offline, ~1 sec, suite must be green
 uv run python test_ai_integration.py     # offline, ~5 sec, must be 100% pass
 ```
 
@@ -73,10 +73,10 @@ debugging end-to-end behavior locally.
 
 1. Docker build (cached layers).
 2. Import check (every module imports without crashing).
-3. `uv run pytest -q` — the full offline suite in `tests/` (193 tests).
-4. Scraper test (live public channel, no credentials).
-5. `uv run python test_ai_integration.py`.
-6. Optionally `test_smoke.py` if secrets are configured.
+3. `uv run pytest -q` — the full offline suite in `tests/` (must be green; never write a count here — 📄 2026-08-14 the counts in the docs had drifted to 185/193 against 169 real).
+4. Scraper test (live public channel, no credentials) — **live network inside a merge-blocking gate**, owner decision pending (`backlog/inbox.md` block 2026-08-14).
+5. `uv run python test_ai_integration.py` — frozen: kept green, receives no new tests. New offline tests go to `tests/`.
+6. `test_smoke.py` step — **has never executed** 📄 2026-08-14: `BOT_TOKEN` / `CHAT_ID` / `OPENROUTER_KEY` are absent from the repo secrets, and the step `exit 0`s on that path, so it reports green indistinguishably from a real run. Owner decision pending; standard → `auto-docs/for-development/testing.md` (grey-skip, never green).
 
 `.github/workflows/deploy.yml` deploys after tests pass.
 
