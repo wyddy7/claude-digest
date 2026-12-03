@@ -368,7 +368,13 @@ async def filter_ads(posts: list[dict], *, client, model: str, batch_size: int =
         "- Пост упоминает продукт, но основную часть занимает анализ, список фактов или пример → НЕ реклама\n\n"
         "РЕКЛАМА — только если: нет фактического контента, только CTA или восклицания типа "
         "'купи', 'зарегистрируйся', 'успей до конца недели', 'скидка 50%'.\n\n"
-        f"Отвечай ТОЛЬКО валидным JSON по схеме: {AdBatchResult.model_json_schema()}"
+        # A worked example, not model_json_schema(): with the schema dump in the
+        # prompt the model sometimes echoed the schema itself back
+        # ({'$defs': ..., 'properties': ...}) — 24 failed batches in 30 days in
+        # prod (2026-11), each one letting ads through (fail-open).
+        "Ответ — ТОЛЬКО JSON-объект, без пояснений и без markdown, ровно в таком виде:\n"
+        '{"posts": [{"index": 0, "is_ad": false}, {"index": 1, "is_ad": true}]}\n'
+        "Одна запись на каждый пост, index — номер поста из квадратных скобок."
     )
 
     kept: list[dict] = []
@@ -381,6 +387,7 @@ async def filter_ads(posts: list[dict], *, client, model: str, batch_size: int =
             "Оцени каждый пост: is_ad=true если чистая реклама без сигнала, is_ad=false если есть реальный контент.\n\n"
             + "\n\n---\n\n".join(lines)
         )
+        raw = None
         try:
             resp = await client.chat.completions.create(
                 model=model,
@@ -388,12 +395,12 @@ async def filter_ads(posts: list[dict], *, client, model: str, batch_size: int =
                     {"role": "system", "content": ad_system},
                     {"role": "user", "content": prompt},
                 ],
-                response_format={"type": "json_object"},
                 max_tokens=AD_FILTER_MAX_TOKENS,
                 temperature=0.0,
             )
             record_usage(usage_log, "ad_filter", model, resp)
-            data = json.loads(resp.choices[0].message.content)
+            raw = resp.choices[0].message.content
+            data = _parse_llm_json(raw)
             result = AdBatchResult.model_validate(data)
             labels = {lbl.index: lbl.is_ad for lbl in result.posts}
             for i, post in enumerate(batch):
@@ -402,7 +409,10 @@ async def filter_ads(posts: list[dict], *, client, model: str, batch_size: int =
                 else:
                     logger.info("Ad-filter dropped: [%s] %r", post["channel"], post["text"][:60])
         except Exception as e:
-            logger.warning("Ad-filter batch failed, keeping all: %s: %s", type(e).__name__, e)
+            logger.warning(
+                "Ad-filter batch failed, keeping all: %s: %s raw=%r",
+                type(e).__name__, e, (raw or "")[:300],
+            )
             kept.extend(batch)
 
     logger.info("Ad-filter: %s posts → %s kept", len(posts), len(kept))
