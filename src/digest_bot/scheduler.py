@@ -117,7 +117,8 @@ async def _run():
     scheduler = AsyncIOScheduler(timezone=MOSCOW)
     # Multi-tenant fan-out tick — iterates every active users row (owner included).
     scheduler.add_job(run_digest_fanout, "cron", hour=DIGEST_HOUR, minute=DIGEST_MINUTE, misfire_grace_time=300, name="daily_digest")
-    scheduler.add_job(run_checkin, "cron", hour=CHECKIN_HOUR, minute=CHECKIN_MINUTE, misfire_grace_time=300, name="daily_checkin")
+    # Daily check-in («Эй, успел глянуть дайджест?») switched off 2026-12-04 by the owner:
+    # it only doubled the digest messages. run_checkin stays for a manual re-enable.
 
     stop_event = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -129,7 +130,7 @@ async def _run():
 
     try:
         scheduler.start()
-        logger.info("Scheduler started — digest %02d:%02d MSK, checkin %02d:%02d MSK", DIGEST_HOUR, DIGEST_MINUTE, CHECKIN_HOUR, CHECKIN_MINUTE)
+        logger.info("Scheduler started — digest %02d:%02d MSK, checkin off", DIGEST_HOUR, DIGEST_MINUTE)
         await stop_event.wait()
     finally:
         scheduler.shutdown()
